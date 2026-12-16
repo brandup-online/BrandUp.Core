@@ -395,6 +395,39 @@ namespace BrandUp
         }
 
         [Fact]
+        public async Task SendAsync_SameHandlerInSeveralContainers_ResolvedFromOwnContainer()
+        {
+            // Handler factories are shared process-wide: they must take dependencies from the
+            // dispatching container, not from the one that registered the handler first.
+            static IServiceProvider Build(int value)
+            {
+                var serviceCollection = new ServiceCollection();
+
+                serviceCollection.AddSingleton<Example.Commands.ICounter>(new FixedCounter(value));
+                serviceCollection.AddDomain(options =>
+                {
+                    options.AddCommand<Example.Commands.CounterCommandHandler>();
+                });
+
+                return serviceCollection.BuildServiceProvider();
+            }
+
+            var first = Build(1);
+            var second = Build(2);
+
+            using var firstScope = first.CreateAsyncScope();
+            using var secondScope = second.CreateAsyncScope();
+
+            var firstResult = await firstScope.ServiceProvider.GetRequiredService<IDomain>()
+                .SendAsync(new Example.Commands.CounterCommand(), TestContext.Current.CancellationToken);
+            var secondResult = await secondScope.ServiceProvider.GetRequiredService<IDomain>()
+                .SendAsync(new Example.Commands.CounterCommand(), TestContext.Current.CancellationToken);
+
+            Assert.Equal(1, firstResult.Data);
+            Assert.Equal(2, secondResult.Data);
+        }
+
+        [Fact]
         public async Task SendAsync_CommandsSharingResultType_DispatchByCommandType()
         {
             #region Prepare
@@ -861,6 +894,11 @@ namespace BrandUp
             #endregion
 
             Assert.Throws<InvalidOperationException>(() => domain.GetItemProvider<UserProvider>());
+        }
+
+        sealed class FixedCounter(int value) : Example.Commands.ICounter
+        {
+            public int Value => value;
         }
     }
 }

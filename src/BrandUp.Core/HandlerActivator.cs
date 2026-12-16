@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Linq.Expressions;
 using System.Reflection;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,8 +10,16 @@ namespace BrandUp
     /// interface, compiles an untyped invoker for it, caches a constructor factory and disposes
     /// handler instances. Used by command, query and event metadata alike.
     /// </summary>
+    /// <remarks>
+    /// Invokers and factories depend only on types, so they are compiled once per process and shared by
+    /// every container: each compilation is a dynamic method the JIT has to compile, and building a domain
+    /// per container (one per test, for instance) otherwise repeats that work for every handler.
+    /// </remarks>
     internal static class HandlerActivator
     {
+        static readonly ConcurrentDictionary<MethodInfo, Func<object, object?, object, CancellationToken, object>> invokers = new();
+        static readonly ConcurrentDictionary<Type, Func<IServiceProvider, object>> factories = new();
+
         // NonPublic is required: explicitly implemented interface methods are non-public on the interface map.
         public static MethodInfo GetHandleMethod(Type handlerInterface, Type[] parameterTypes)
         {
@@ -23,6 +32,13 @@ namespace BrandUp
         /// The <c>item</c> parameter is ignored when <paramref name="itemType"/> is <see langword="null"/>.
         /// </summary>
         public static Func<object, object?, object, CancellationToken, object> BuildInvoker(Type handlerInterface, MethodInfo handleMethod, Type? itemType, Type argumentType)
+        {
+            // The method fully determines the invoker: it is declared on the handler interface, and the
+            // item and argument types are its parameter types.
+            return invokers.GetOrAdd(handleMethod, _ => CompileInvoker(handlerInterface, handleMethod, itemType, argumentType));
+        }
+
+        static Func<object, object?, object, CancellationToken, object> CompileInvoker(Type handlerInterface, MethodInfo handleMethod, Type? itemType, Type argumentType)
         {
             var handlerParam = Expression.Parameter(typeof(object), "handler");
             var itemParam = Expression.Parameter(typeof(object), "item");
@@ -57,6 +73,11 @@ namespace BrandUp
         /// does not poison the whole registration.
         /// </summary>
         public static Func<IServiceProvider, object> BuildFactory(Type handlerType)
+        {
+            return factories.GetOrAdd(handlerType, CreateFactory);
+        }
+
+        static Func<IServiceProvider, object> CreateFactory(Type handlerType)
         {
             ObjectFactory objectFactory;
             try
