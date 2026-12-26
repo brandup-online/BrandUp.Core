@@ -19,9 +19,9 @@ variables:
 - name: envName
   value: 'brandup-core'
 - name: version-major
-  value: "10"
+  value: "11"
 - name: version-minor
-  value: "2"
+  value: "0"
 
 name: $(version-major).$(version-minor).$(rev:r)
 
@@ -50,10 +50,10 @@ stages:
       persistCredentials: "true"
 
     - task: UseDotNet@2
-      displayName: 'use dotnet 10.x'
+      displayName: 'use dotnet 11.x'
       inputs:
         packageType: 'sdk'
-        version: '10.x'
+        version: '11.x'
 
     # Sources come from the repository's nuget.config (nuget.org only), the same ones a local restore uses.
     - task: DotNetCoreCLI@2
@@ -130,10 +130,10 @@ stages:
         deploy:
           steps:
           - task: UseDotNet@2
-            displayName: 'use dotnet 10.x'
+            displayName: 'use dotnet 11.x'
             inputs:
               packageType: 'sdk'
-              version: '10.x'
+              version: '11.x'
 
           # Run from the artifact folder: NuGet expands no wildcard in a path that mixes \ and /, as the Windows
           # workspace path joined with /net does.
